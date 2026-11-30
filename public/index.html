@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ITL Gains</title>
+  <meta name="description" content="ITL Gains predicts what score you would get on every ITL Online 2026 chart and shows which ones are most likely to raise your ranking points.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="tex2jax_ignore">
+<header class="site-header">
+  <div class="topbar">
+    <span class="select" id="whoBox">
+      <input id="who" class="ant-input" type="search" autocomplete="off" spellcheck="false" placeholder="Search entrant" aria-label="Entrant" role="combobox" aria-expanded="false" aria-controls="whoList" aria-autocomplete="list">
+      <ul id="whoList" class="dropdown" role="listbox" hidden></ul>
+    </span>
+    <div id="sourceBar" class="source-bar info"><span class="dot" aria-hidden="true"></span><span id="source" role="status"></span><button id="refreshBtn" class="src-refresh" type="button" title="Fetch again from the ITL tab" aria-label="Refresh live data" hidden><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+    <button id="liveBtn" class="ant-btn" type="button">Fetch recent scores</button>
+  </div>
+</header>
+
+<main class="page">
+  <div id="empty" class="card empty" hidden></div>
+
+  <div id="result" hidden>
+    <section class="summary card" aria-label="Summary">
+      <div class="summary-who">
+        <span class="avatar" id="avatar" aria-hidden="true"></span>
+        <div class="who-text"><div id="whoSlot"></div><div class="who-meta" id="whoMeta"></div></div>
+      </div>
+      <div class="summary-stats" id="stats"></div>
+      <div class="summary-plan">
+        <div class="stat" id="planStat"></div>
+        <div class="summary-skill" id="skillAt"></div>
+      </div>
+    </section>
+
+    <div class="tabs" role="tablist" aria-label="View">
+      <button role="tab" id="tabCharts" aria-controls="charts" aria-selected="true" data-tab="charts">Charts</button>
+      <button role="tab" id="tabInfo" aria-controls="info" aria-selected="false" tabindex="-1" data-tab="info">Information</button>
+    </div>
+
+    <section id="charts" class="block" role="tabpanel" aria-labelledby="tabCharts">
+      <div class="filter-bar" id="filterRow" role="group" aria-label="Filters and columns"></div>
+      <div id="allTbl"></div>
+    </section>
+
+
+    <section id="info" class="block tex2jax_process" role="tabpanel" aria-labelledby="tabInfo" hidden>
+      <div class="info-grid">
+        <div class="card info-card">
+        <h2>ITL Gains</h2>
+        <p class="info-lead">ITL Gains predicts what score you would get on every ITL Online 2026 chart and shows which ones are most likely to raise your ranking points. The site is inspired by Telperion's work on <a href="https://scobility.telp.gg/" target="_blank" rel="noopener">scobility</a>, and achieves similar predictions. It tries to separate the difficulty of charts from the skills of players, and check which charts look like there's room for improvement. Read further down for more details.</p>
+        <h3>Important limitations</h3>
+        <ul>
+          <li><b>Passes are not predicted.</b> ITL only records passes, so the model has not been able to be trained to understand how likely passes are. Every prediction is made assuming a pass. Due to this, the filters default the block range to your max pass + 1.</li>
+          <li><b>Skill profiles are a work in progress.</b> A few "magic sauce" traits are inferred from the scores to give every chart and player a hidden profile that personalizes the predictions, but the traits are not yet named or shown and need further work.</li>
+          <li><b>Data is not refreshed.</b> The mPSD calculation is currently done from a single score export, and there is no mechanism to refresh it for the entire playerbase apart from importing a new export manually. Only the player's own current score status can be imported.</li>
+        </ul>
+        </div>
+        <div class="card info-card">
+        <h3>How is this different from scobility?</h3>
+        <p>This project started as an experiment to see if a different method could achieve better results than scobility, as I had done some work on difficulty prediction from chart features earlier, and started to try to improve my own post-season scores again. In practice, this approach did not achieve a meaningful improvement over scobility, but I feel the UI is more effective in motivating play through predictions and in actually choosing content to play. This model predicts scores a little better than scobility, but the relative difficulty ordering of charts is almost the same.</p>
+        <p>The approaches differ in what they model. The implementation here is based on <a href="https://en.wikipedia.org/wiki/Item_response_theory" target="_blank" rel="noopener">item response theory</a>. It is a statistical approach that enables separating the effect of the chart and the player from a pool of scores. Scobility is based on a custom algorithm that compares pairs of charts to establish their relative difficulty (spice) order.</p>
+        <p>The exact model for a predicted score is:</p>
+        <div class="info-math">\[ y_{ij} = \theta_i + \delta_i t - d_j + \gamma \log_2 n_{ij} + \mathbf{u}_i \cdot \mathbf{v}_j + \varepsilon_{ij} \]</div>
+        <ul>
+          <li>\(y_{ij}\) is the score of player \(i\) on chart \(j\), rescaled to \(-\ln(1 - \text{EX})\) to increase the importance of the gap to perfect</li>
+          <li>\(\theta_i\) is the overall skill of player \(i\)</li>
+          <li>\(\delta_i\) is how the player has been improving during the season</li>
+          <li>\(t\) is the date of the score</li>
+          <li>\(d_j\) is the scoring difficulty of chart \(j\). mPSD is this number rescaled to blocks x 10</li>
+          <li>\(n_{ij}\) is how many times the player has passed the chart</li>
+          <li>\(\gamma\) is how much each doubling of passes helps</li>
+          <li>\(\mathbf{u}_i\) and \(\mathbf{v}_j\) are the skill profiles of the player and the chart</li>
+          <li>\(\varepsilon_{ij}\) is random variation</li>
+        </ul>
+        <p>Use your favourite LLM to explain the details of the fitting process and how the predictions are actually calculated.</p>
+        <p>I was less creative on naming quantities and named the chart scoring difficulty number mPSD for measured Population Scoring Difficulty. It essentially places the charts in almost the same order as spice, but the numbers are a little different to read. Both are logarithmic, but spice counts doublings in difficulty, while PSD is scaled to block levels to give a familiar reference if needed (just divide by 10). A PSD of 100 means the chart is roughly as hard to score on as the "average" 10 block chart.</p>
+        <p>PSD doesn't fit the block scale perfectly as high blocks are further apart in PSD than lower blocks, so the divide rule should only be treated as a rough reference. PSD also doesn't reflect passing difficulty at all, so it shouldn't be considered a block level replacement.</p>
+        <p>This site also serves as a test for some other projects I've been working on:</p>
+        <p><b>Difficulty from the chart file.</b> As Telperion notes in the <a href="https://telp.work/2022/08/01/scobility/" target="_blank" rel="noopener">original scobility post</a>, the scobility method only works for charts that enough players have scored on. I have worked separately on predicting PSD from the chart file alone (=pPSD). That prediction is used here as a starting estimate for each chart, but every chart has enough scores that the real scores outweigh it. Further work on this will be published soon.</p>
+        <p><b>Skill profiles.</b> It's reasonable to assume players have some kind of skill profiles, and that charts exercise these skill profiles in different ways. I assumed tech features would make a good basis for a skill profile, but defining tech features manually did not improve predictions with the current chart-level dataset.</p>
+        <p>Instead, item response theory is expanded into multiple dimensions with recommendation system-style <a href="https://en.wikipedia.org/wiki/Matrix_factorization_(recommender_systems)" target="_blank" rel="noopener">matrix factorization</a>. There are no predetermined traits that are measured, we allow for 5 dimensions, fit the data onto that, and the dimensions take some meaning from the data. This does predict the scores better than a single-dimensional model, but there's no clear meaning to the dimensions that fit best.</p>
+        <p><b>Tech analysis.</b> <a href="https://github.com/quvide/libparity" target="_blank" rel="noopener">libparity</a> analyzes the footing and tech of charts more accurately. It powers the Tech column and the tech filters on this page. It was also attempted to be used as input for the skill profile in earlier iterations.</p>
+        </div>
+        <div class="card info-card">
+        <h3>Further work</h3>
+        <p>There's room for further work for both chart-level difficulty prediction and score prediction for players once more detailed datasets are available to create models with. The main issue is that current score data is chart-level: we only know what the total score is, not how the individual short segments impacted it. The earlier mentioned second issue is that there is no fail data as fails are not submitted.</p>
+        <p>I consider the current setup an intermediate state and I'm planning to iterate further and publish more detailed results once there is a proper dataset to work on. Research, code, and this site is LLM generated, and I would like to curate the end result more closely once a local optimum is reached where it makes sense to stop iterating further. This project is currently closer to a prototype cobbled together of ad-hoc work and scripts; important things such as deployment, model updates, and even documenting the model are not properly figured out.</p>
+        <p>Source code is available here, but beware that it is not very polished: <a href="https://github.com/quvide/itl-gains" target="_blank" rel="noopener">https://github.com/quvide/itl-gains</a></p>
+        </div>
+      </div>
+    </section>
+  </div>
+
+</main>
+
+<dialog id="liveDlg" class="modal" aria-labelledby="liveTitle">
+  <form method="dialog" class="modal-close"><button aria-label="Close">×</button></form>
+  <h2 id="liveTitle">Fetch recent scores</h2>
+  <p class="dlg-lead">There is a baseline score snapshot taken on <span id="dlgSnapDate"></span>. To display the current scores, they must first be provided to this page in some way. First login to ITL 2026: <a href="https://itl2026.groovestats.com/" target="_blank" rel="noopener">itl2026.groovestats.com</a>. Then choose one method:</p>
+  <details id="bmSec" class="dlg-sec">
+    <summary><h3>Bookmark<svg class="dlg-chev" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></h3><span class="note">Easy refresh of scores but requires running JavaScript from a bookmark. Limited support on phone browsers.</span></summary>
+    <ol id="bmSteps" class="bm-steps">
+      <li>Create a bookmark<span class="bm-desk">, either</span>:
+        <ul id="bmCreate">
+          <li class="bm-desk">Drag <a id="bm" class="ant-btn ant-btn-primary" href="#">ITL Gains Connect</a> to your bookmarks bar, or</li>
+          <li><button id="bmCopy" class="ant-btn" type="button">Copy bookmarklet code</button><span class="bm-desk"> and paste it as the address of a new bookmark.</span> <span id="bmMsg" class="note" role="status"></span></li>
+        </ul>
+      </li>
+      <li id="bmRun">On itl2026.groovestats.com, click the bookmark. It re-opens this page with the latest scores.</li>
+    </ol>
+    <p id="bmUnsupported" hidden>Firefox for Android does not run bookmarklets; use copy and paste instead.</p>
+  </details>
+  <details id="pasteSec" class="dlg-sec">
+    <summary><h3>Copy and paste<svg class="dlg-chev" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></h3></summary>
+    <ol class="paste-steps">
+      <li><a id="apiOpen" class="ant-btn ant-btn-primary" target="_blank" rel="noopener">Open scores on ITL</a> <span id="apiNote" class="note"></span></li>
+      <li>The page shows raw JSON. Select all of it and copy it.</li>
+      <li><span class="paste-row"><button id="pasteBtn" class="ant-btn ant-btn-primary" type="button">Paste</button>
+        <input id="pasteBox" class="ant-input paste-box" type="text" spellcheck="false" autocomplete="off" placeholder="…or paste here" aria-label="Paste ITL data"></span></li>
+    </ol>
+    <p id="pasteMsg" class="paste-msg" role="status"></p>
+  </details>
+  <details id="fileSec" class="dlg-sec">
+    <summary><h3>Export file<svg class="dlg-chev" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></h3></summary>
+    <ol class="paste-steps">
+      <li>On your ITL profile, use <b>Export Scores</b>.</li>
+      <li><label class="ant-btn"><input type="file" id="file" accept=".json,application/json" hidden>Choose file…</label></li>
+    </ol>
+    <p id="fileMsg" class="note"></p>
+  </details>
+</dialog>
+
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
