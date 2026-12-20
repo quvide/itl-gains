@@ -60,8 +60,11 @@ export function rangeSlider({
     const r = sl.getBoundingClientRect();
     return min + ((ev.clientX - r.left) / r.width) * (max - min);
   };
+  // a pointer press hides the focus ring until a key press or focus leaves
+  sl.addEventListener("focusout", ev => !sl.contains(ev.relatedTarget) && sl.classList.remove("by-pointer"));
   sl.addEventListener("pointerdown", ev => {
     ev.preventDefault();
+    sl.classList.add("by-pointer");
     const x = at(ev),
       onTrack = ev.target === track;
     const k = Math.abs(x - v[0]) <= Math.abs(x - v[1]) && !(v[0] === v[1] && x > v[1]) ? 0 : 1;
@@ -98,6 +101,7 @@ export function rangeSlider({
         PageDown: -step * 10,
         PageUp: step * 10,
       }[ev.key];
+      sl.classList.remove("by-pointer");
       if (ev.key === "Home") set(k, min);
       else if (ev.key === "End") set(k, max);
       else if (d) set(k, v[k] + d);
@@ -214,55 +218,148 @@ export function select({ label, options, value, onChange = () => {}, minWidth = 
   };
 }
 
-// rangeSlider over tick positions with a histogram above it; ticks end with Infinity, bar k counts values in [ticks[k], ticks[k+1])
-export function histSlider({ label, ticks, unit = "", value = [0, ticks.length - 1], onChange = () => {} }) {
-  const n = ticks.length - 1;
-  const rs = rangeSlider({
-    label,
-    min: 0,
-    max: n,
-    value,
-    onChange: v => {
-      bars();
-      onChange(v);
-    },
-    format: k => (k === n ? "max" : String(ticks[k])),
-  });
-  const root = rs.el,
-    lab = root.querySelector(".itl-label"),
-    hist = document.createElement("div");
-  root.classList.add("hist-field");
-  hist.className = "hist";
-  hist.setAttribute("aria-hidden", "true");
-  lab.after(hist);
-  let counts = new Array(n).fill(0);
-  const bars = () => {
-    const [lo, hi] = rs.get(),
-      m = Math.sqrt(Math.max(1, ...counts));
-    hist.innerHTML = counts
+// bins picked by tapping both ends (a mouse can drag), over a rangeSlider whose stops are the bin edges
+// value [a, b] is inclusive bin indices; text(v) is shown after the label; counts(c) sets the charts per bin
+// edges (each bin's lower edge) label the lines between bins; capFirst scales the bars by the other bins, cutting off the first
+export function cellRange({ label, cells, edges, capFirst = false, value = [0, cells.length - 1], text = () => "", onChange = () => {} }) {
+  const n = cells.length,
+    root = document.createElement("div");
+  root.className = "itl-field cell-field" + (edges ? " edged" : "");
+  root.innerHTML = `<div class="itl-label"><span><b>${esc(label)}</b> <span></span></span><span class="cell-hint" aria-live="polite"></span><button type="button" class="ant-btn cell-any">Any</button></div>
+    <div class="cell-body"><div class="cells" role="group" aria-label="${esc(label)}">${cells
       .map(
         (c, k) =>
-          `<i class="${k >= lo && k < hi ? "on" : ""}" style="height:${c ? Math.max(4, (Math.sqrt(c) / m) * 100) : 0}%" title="${k === n - 1 ? `${ticks[k]}+` : `${ticks[k]}–${ticks[k + 1]}`} ${unit}: ${c}"></i>`,
+          `<button type="button" class="cell" data-k="${k}" aria-label="${esc(c)}"><span class="cell-label" aria-hidden="true">${esc(edges ? edges[k] : c)}</span></button>`,
       )
-      .join("");
+      .join("")}</div></div>`;
+  const [lab, body] = root.children,
+    box = body.firstChild,
+    [head, hint, any] = lab.children,
+    txt = head.lastChild,
+    bs = [...box.children],
+    slider = rangeSlider({
+      label,
+      min: 0,
+      max: n,
+      value: [value[0], value[1] + 1],
+      onChange: ([lo, hi]) => {
+        const a = Math.min(lo, n - 1),
+          nv = [a, Math.max(a, hi - 1)];
+        anchor = null;
+        if (nv[0] !== v[0] || nv[1] !== v[1]) emit(nv);
+      },
+    });
+  body.append(slider.el);
+  let v = [...value],
+    anchor = null,
+    counts = null,
+    drag = null;
+  const draw = () => {
+    const all = v[0] === 0 && v[1] === n - 1,
+      sv = slider.get();
+    if (sv[0] !== v[0] || sv[1] !== v[1] + 1) slider.set([v[0], v[1] + 1]);
+    txt.textContent = text(v);
+    hint.textContent = anchor == null ? "" : "tap the other end";
+    any.hidden = all;
+    const m = Math.max(1, ...(counts ?? []).slice(capFirst ? 1 : 0));
+    bs.forEach((b, k) => {
+      const on = !all && k >= v[0] && k <= v[1];
+      b.classList.toggle("in", on);
+      b.classList.toggle("lo", on && k === v[0]);
+      b.classList.toggle("hi", on && k === v[1]);
+      b.classList.toggle("anchor", k === anchor);
+      b.setAttribute("aria-pressed", on);
+      if (counts) {
+        b.title = `${cells[k]}: ${counts[k]} charts`;
+        b.classList.toggle("empty", !counts[k]);
+        b.style.setProperty("--fill", Math.min(1, Math.sqrt(counts[k] / m)));
+        b.classList.toggle("capped", counts[k] > m);
+      }
+    });
   };
-  bars();
+  const emit = nv => {
+    v = nv;
+    draw();
+    onChange([...v]);
+  };
+  const tap = k => {
+    if (anchor == null) {
+      anchor = k;
+      emit([k, k]);
+    } else {
+      const a = anchor;
+      anchor = null;
+      emit([Math.min(a, k), Math.max(a, k)]);
+    }
+  };
+  box.addEventListener("click", ev => {
+    const b = ev.target.closest(".cell");
+    if (!b) return;
+    if (drag?.moved) return void (drag = null);
+    drag = null;
+    tap(+b.dataset.k);
+  });
+  box.addEventListener("pointerdown", ev => {
+    const b = ev.target.closest(".cell");
+    if (!b || ev.pointerType !== "mouse" || ev.button) return;
+    drag = { k: +b.dataset.k, moved: false };
+    const move = e => {
+      const c = document.elementFromPoint(e.clientX, e.clientY)?.closest(".cell");
+      if (!c || !box.contains(c) || (!drag.moved && +c.dataset.k === drag.k)) return;
+      const k = +c.dataset.k,
+        nv = [Math.min(drag.k, k), Math.max(drag.k, k)];
+      drag.moved = true;
+      anchor = null;
+      if (nv[0] !== v[0] || nv[1] !== v[1]) emit(nv);
+    };
+    const up = () => {
+      removeEventListener("pointermove", move);
+      removeEventListener("pointerup", up);
+    };
+    addEventListener("pointermove", move);
+    addEventListener("pointerup", up);
+  });
+  any.onclick = () => {
+    anchor = null;
+    emit([0, n - 1]);
+  };
+  draw();
   return {
     el: root,
-    get: rs.get,
-    set: v => {
-      rs.set(v);
-      bars();
+    get: () => [...v],
+    set: nv => {
+      v = [...nv];
+      anchor = null;
+      draw();
     },
     counts: c => {
       counts = c;
-      bars();
+      draw();
     },
   };
 }
 
+// cellRange over the bins between ticks; ticks end with Infinity; value and text use tick indices [lo, hi], i.e. bins lo..hi-1
+export function histSlider({ label, ticks, capFirst, value = [0, ticks.length - 1], text = () => "", onChange = () => {} }) {
+  const n = ticks.length - 1;
+  const cr = cellRange({
+    label,
+    cells: ticks.slice(0, n).map((t, k) => (k === n - 1 ? `${t}+` : `${t}–${ticks[k + 1]}`)),
+    edges: ticks.slice(0, n).map(String),
+    capFirst,
+    value: [value[0], Math.max(value[0], value[1] - 1)],
+    text: ([a, b]) => text([a, b + 1]),
+    onChange: ([a, b]) => onChange([a, b + 1]),
+  });
+  const get = () => {
+    const [a, b] = cr.get();
+    return [a, b + 1];
+  };
+  return { el: cr.el, get, set: ([lo, hi]) => cr.set([lo, Math.max(lo, hi - 1)]), counts: cr.counts };
+}
+
 // pill button with a popover: label(html) and active state are set by the owner; content is a node shown when open
-export function pill({ content, onRemove, removeLabel = "Remove", popWidth = 300, className = "" }) {
+export function pill({ content, onRemove, removeLabel = "Remove", className = "" }) {
   const root = document.createElement("div");
   root.className = "pill " + className;
   root.innerHTML = `<button type="button" class="pill-main" aria-haspopup="dialog" aria-expanded="false"></button>${onRemove ? `<button type="button" class="pill-x" aria-label="${esc(removeLabel)}">${svg(CLOSE, "")}</button>` : ""}`;
@@ -271,7 +368,6 @@ export function pill({ content, onRemove, removeLabel = "Remove", popWidth = 300
   pop.className = "pill-pop";
   pop.setAttribute("role", "dialog");
   pop.hidden = true;
-  pop.style.width = popWidth ? `min(${popWidth}px, calc(100vw - 32px))` : "max-content";
   if (content) pop.append(content);
   root.append(pop);
   const close = () => {

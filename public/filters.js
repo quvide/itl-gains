@@ -1,6 +1,6 @@
-import { $, esc } from "./util.js";
+import { $, esc, NARROW } from "./util.js";
 import { S } from "./state.js";
-import { rangeSlider, histSlider, pill, choiceList, sortCaret, closeIcon } from "./components.js";
+import { cellRange, histSlider, pill, choiceList, sortCaret, closeIcon } from "./components.js";
 import { COLS, DEFAULT_COLS, colLabel } from "./columns.js";
 
 const PASSED = ["All", "Passed", "Not passed"];
@@ -27,7 +27,25 @@ export const TECH_NAMES = {
   LX: "lateral crossover",
   MD: "mine dodge",
 };
-const TECH_TICKS = [0, 0.5, 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, 80, 100, 125, 150];
+// tech bins per pattern: 0, log-spaced LADDER edges from the 5th to the 95th percentile of the charts that have it, an open top bin
+// phones get one row of bins, chosen once at load
+const TECH_BINS = NARROW.matches ? 7 : 14;
+const LADDER = [0.1, 1, 10, 100].flatMap(d => [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8].map(m => +(m * d).toPrecision(3)));
+function techTicks(values) {
+  const nz = values.filter(x => x > 0).sort((a, b) => a - b),
+    q = p => nz[Math.min(nz.length - 1, Math.floor(p * nz.length))],
+    lo = Math.log(Math.max(LADDER[0], q(0.05))),
+    hi = Math.log(Math.max(Math.exp(lo), q(0.95))),
+    n = TECH_BINS - 1,
+    ticks = [0];
+  for (let i = 0; i < n; i++) {
+    const want = lo + ((hi - lo) * i) / (n - 1),
+      prev = ticks.at(-1),
+      up = LADDER.filter(x => x > prev);
+    ticks.push(up.reduce((a, b) => (Math.abs(Math.log(b) - want) < Math.abs(Math.log(a) - want) ? b : a)));
+  }
+  return [...ticks, Infinity];
+}
 const STREAM_TICKS = [0, 1, 4, 8, 12, 16, 24, 32, 48, 64, 96, 128];
 const SPEED_TICKS = [0, 60, 80, 100, 120, 130, 140, 150, 160, 170, 180, 200];
 const BPM_TICKS = [0, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 220, 240];
@@ -68,7 +86,8 @@ const colDef = (id, label, group, ticks, val, extra = {}) => ({
 function rangeDefs() {
   const tech = S.M.tpm_cols
     .map((code, j) => ({
-      ...def(code, `${code} ${TECH_NAMES[code] ?? ""}`.trim(), "/min", c => c.tpm[j], TECH_TICKS),
+      ...def(code, `${code} ${TECH_NAMES[code] ?? ""}`.trim(), "/min", c => c.tpm[j], []),
+      ticks: techTicks(S.M.charts.map(c => c.tpm[j])),
       kind: "tech",
       group: "Tech",
       param: null,
@@ -244,13 +263,21 @@ export function buildFilters(onChange) {
   ctl.keyword.setAttribute("aria-label", "Search title");
   ctl.keyword.addEventListener("input", schedule);
 
-  ctl.meter = rangeSlider({
-    label: "Block",
-    min: meterBounds[0],
-    max: meterBounds[1],
-    value: S.applied.meter,
-    onChange: schedule,
-  });
+  // the filter state keeps meters, not cell indices
+  const m0 = meterBounds[0],
+    meterCells = cellRange({
+      label: "Block",
+      cells: Array.from({ length: meterBounds[1] - m0 + 1 }, (_, k) => String(k + m0)),
+      value: S.applied.meter.map(m => m - m0),
+      text: ([a, b]) => (a === b ? `${a + m0}` : `${a + m0}–${b + m0}`),
+      onChange: schedule,
+    });
+  ctl.meter = {
+    el: meterCells.el,
+    get: () => meterCells.get().map(k => k + m0),
+    set: v => meterCells.set(v.map(m => m - m0)),
+    counts: meterCells.counts,
+  };
   const meterPill = pill({ content: ctl.meter.el });
 
   ctl.passed = S.applied.passed;
@@ -264,14 +291,15 @@ export function buildFilters(onChange) {
       schedule();
     },
   });
-  const passedPill = pill({ content: passedList.el, popWidth: null });
+  const passedPill = pill({ content: passedList.el });
 
   const slider = (d, r) =>
     histSlider({
-      label: d.suffix === "/min" ? `${d.label} /min` : d.label,
+      label: d.label,
       ticks: d.ticks,
-      unit: d.suffix.trim(),
       value: r,
+      text: v => rangeText(d, v),
+      capFirst: d.kind === "tech" || d.group === "Stream",
       onChange: schedule,
     });
   const rangeCtl = (d, r, onRemove) => {
@@ -317,7 +345,7 @@ export function buildFilters(onChange) {
       const pickTech = id => {
         addTech(id, full(S.DEF.byId.get(id)));
         drawTech();
-        ctl.tech.at(-1).el.querySelector(".ant-slider [tabindex]")?.focus();
+        ctl.tech.at(-1).el.querySelector(".cell")?.focus();
         schedule();
       };
       add.append(h, choiceList({ options: free.map(d => ({ label: d.label, value: d.id })), value: null, checks: false, onPick: pickTech }).el);
@@ -343,7 +371,7 @@ export function buildFilters(onChange) {
     if (openIt) reveal(x.p);
   };
   const addBox = document.createElement("div"),
-    addPill = pill({ content: addBox, popWidth: null, className: "add" });
+    addPill = pill({ content: addBox, className: "add" });
   const pick = id => {
     addPill.close();
     addRange(id, full(S.DEF.byId.get(id)), true);
@@ -424,7 +452,7 @@ export function buildFilters(onChange) {
   colReset.onclick = () => setCols([...DEFAULT_COLS]);
   const colBox = document.createElement("div");
   colBox.append(colList.el, colReset);
-  const colPill = pill({ content: colBox, popWidth: null, className: "cols" });
+  const colPill = pill({ content: colBox, className: "cols" });
   const setCols = v => {
     S.selectedCols = v;
     try {
@@ -450,7 +478,7 @@ export function buildFilters(onChange) {
       onChange();
     },
   });
-  const sortPill = pill({ content: sortList.el, popWidth: null, className: "sort" });
+  const sortPill = pill({ content: sortList.el, className: "sort" });
   syncSort = () => {
     const c = sortCols.find(x => x.key === S.sort.key);
     sortPill.set(`<b>Sort</b> ${c ? esc(colLabel(c)) : ""} ${sortCaret(S.sort.dir)}`, false);
@@ -489,10 +517,9 @@ export function buildFilters(onChange) {
         on.length > 0,
       );
     });
-    const techOn = ctl.tech.filter(x => !isFull(x.d, x.h.get()));
     techPill.set(
-      `<b>Tech</b> ${techOn.length ? techOn.map(x => `${x.d.id} ${rangeText(x.d, x.h.get()).replace("/min", "")}`).join(" ") : "any"}`,
-      techOn.length > 0,
+      `<b>Tech</b> ${ctl.tech.length ? ctl.tech.map(x => `${x.d.id} ${rangeText(x.d, x.h.get()).replace("/min", "")}`).join(" ") : "any"}`,
+      ctl.tech.some(x => !isFull(x.d, x.h.get())),
     );
     ctl.added.forEach(x => x.p.set(`<b>${esc(x.d.short ?? x.d.id)}</b> ${rangeText(x.d, x.h.get())}`, true));
     colPill.set(`<b>Columns</b> ${S.selectedCols.length} of ${colKeys.length}`, false);
@@ -568,13 +595,8 @@ function hiddenBy(r) {
 export function filterRows(all) {
   const f = S.applied,
     kw = f.keyword.toLowerCase();
-  const base = all.filter(
-    r =>
-      r.meter >= f.meter[0] &&
-      r.meter <= f.meter[1] &&
-      !(f.passed === "Passed" && !r.played) &&
-      !(f.passed === "Not passed" && r.played),
-  );
+  const anyMeter = all.filter(r => !(f.passed === "Passed" && !r.played) && !(f.passed === "Not passed" && r.played)),
+    base = anyMeter.filter(r => r.meter >= f.meter[0] && r.meter <= f.meter[1]);
   const pool = base.filter(r => f.ranges.every(x => inRange(r, x)));
   S.hiddenBy = new Map();
   let rows = pool;
@@ -585,6 +607,9 @@ export function filterRows(all) {
       if (why) S.hiddenBy.set(r, why);
     }
   }
+  const mc = new Array(meterBounds[1] - meterBounds[0] + 1).fill(0);
+  for (const r of anyMeter) if (f.ranges.every(x => inRange(r, x))) mc[r.meter - meterBounds[0]]++;
+  ctl.meter.counts(mc);
   // each histogram counts the charts that pass every other filter
   [...ctl.fixed, ...ctl.added, ...ctl.tech].forEach(({ d, h }) => {
     const counts = new Array(d.ticks.length - 1).fill(0);
