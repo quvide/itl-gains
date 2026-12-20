@@ -1,4 +1,5 @@
-"""Writes the site's data: public/data/model.json (charts with difficulty, point split, tech and chart factors z; model constants;
+"""Writes the site's data: public/data/model.json (charts with difficulty, point split, tech, bpm (the BPM under most notes) and
+its range bpmr over the notes, and chart factors z; model constants;
 leaderboard) and public/data/p/<id>.json (one entrant's scores: chart index, ex*10000, points, passes, lastImproved day, clear, grade).
 Inputs: data/itl/<SEASON>, data/work (features, exclusions, pPSD, charts jsonl)."""
 import json
@@ -35,6 +36,7 @@ t = (allsc.improved - T0).dt.total_seconds() / (365.25 * 86400); TMEAN = float(t
 allsc["t"] = t - TMEAN; allsc["x"] = np.log2(allsc.passes.clip(lower=1)); allsc["y"] = transform(allsc.ex)
 snap = allsc.improved.max()
 
+def num(x): return int(x) if float(x).is_integer() else round(float(x), 1)
 def fcurve(ex): return (40.0 ** (np.clip(ex, 0, 1) * 100 / 40) - 1) / (40.0 ** 2.5 - 1)
 
 charts = pd.DataFrame(index=feat.index)
@@ -84,6 +86,7 @@ for h, c in charts.iterrows():
                        "tech": tc.get("tech", ""), "tech_tip": tc.get("tech_tip", ""), "tech2": tc.get("tech2", ""),
                        "tpm": [round(float(feat.at[h, f"tech_{t}_pm"]), 2) for t in TECHS],
                        "stream": streams[h][0], "bd": streams[h][1], "se": streams[h][2], "sb": streams[h][3], "rhy": round(float(feat.at[h, "rhythm_ioi_entropy"]), 3),
+                       "bpm": num(feat.at[h, "tempo_bpm_mode"]), "bpmr": [num(feat.at[h, "tempo_bpm_min"]), num(feat.at[h, "tempo_bpm_max"])],
                        "z": [round(float(v), 4) for v in (Z.loc[h] if h in Z.index else np.zeros(m["k"]))]})
 
 lb = json.load(open(ITL / str(SEASON) / "leaderboard.json")); lb = lb["data"]["leaderboard"] if isinstance(lb, dict) else lb

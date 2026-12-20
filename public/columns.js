@@ -61,6 +61,11 @@ export const techCell = r => {
   const items = techItems(r);
   return `<span class="tech" title="${esc(techTip(items))}">${items.length ? techLine(r) : '<span class="dim">–</span>'}</span>`;
 };
+// ~ marks a chart whose notes sit under more than one BPM
+const bpmCell = r => {
+  const [lo, hi] = r.bpmr.map(Math.round);
+  return lo === hi ? `${lo}` : `<span title="${lo}–${hi}"><span class="dim">~</span>${Math.round(r.bpm)}</span>`;
+};
 const bdTitle = r => (r.bd ? ` title="${esc(r.bd)}"` : "");
 const exPred = r => (S.scen === "main" ? r.ex_pred : r.ex_pred_cons);
 const gain = r => (S.scen === "main" ? r.gain_rank : r.gain_rank_cons);
@@ -111,6 +116,15 @@ export const COLS = [
     title: "Rhythm variety",
     val: r => r.rhy,
     cell: r => r.rhy.toFixed(2),
+  },
+  {
+    key: "bpm",
+    label: "BPM",
+    align: "right",
+    sortable: true,
+    title: "BPM under most notes",
+    val: r => r.bpm,
+    cell: bpmCell,
   },
   {
     key: "gain",

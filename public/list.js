@@ -7,6 +7,7 @@ const u = (v, unit) => `${v}<span class="cl-u">${unit}</span>`;
 const BRIEF = {
   tech: r => techLine(r),
   stream: r => (r.se ? u(`${Math.round(r.se)}@${r.sb}`, "str") : ""),
+  bpm: r => u(COLS.find(x => x.key === "bpm").cell(r), "bpm"),
   rhy: r => u(r.rhy.toFixed(1), "rhy"),
   exp: r =>
     u(

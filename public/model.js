@@ -358,6 +358,8 @@ export function analyse(model, scores, { leaderboard, selfId, self, fitOnly = fa
       se: c.se,
       sb: c.sb,
       rhy: c.rhy,
+      bpm: c.bpm,
+      bpmr: c.bpmr,
       played,
       passes,
       ex_now: played ? s.ex * 100 : null,

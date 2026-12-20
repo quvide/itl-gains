@@ -30,6 +30,7 @@ export const TECH_NAMES = {
 const TECH_TICKS = [0, 0.5, 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, 80, 100, 125, 150];
 const STREAM_TICKS = [0, 1, 4, 8, 12, 16, 24, 32, 48, 64, 96, 128];
 const SPEED_TICKS = [0, 60, 80, 100, 120, 130, 140, 150, 160, 170, 180, 200];
+const BPM_TICKS = [0, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 220, 240];
 const RHY_TICKS = [0, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5];
 const AGE_TICKS = [0, 1, 2, 7, 14, 30, 60, 90, 180, Infinity];
 const GAIN_TICKS = [0, 1, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000];
@@ -91,6 +92,7 @@ function rangeDefs() {
     colDef("ex", "EX %", "Score", [0, 70, 80, 85, 88, 90, 92, 94, 96, 98, 99], r => (r.played ? r.ex_now : null)),
     colDef("passes", "Passes", "Score", [0, 1, 2, 3, 5, 10, 20], r => r.passes ?? 0),
     { ...def("rhy", "Rhythm", "", c => c.rhy, RHY_TICKS, "rhythm", "Chart"), col: "rhy", kind: "col", short: "Rhythm" },
+    { ...def("bpm", "BPM", "", c => c.bpm, BPM_TICKS, "bpm", "Chart"), col: "bpm", kind: "col", short: "BPM" },
     colDef("psd", "mPSD", "Chart", steps(Math.min(...psd), Math.max(...psd), 10), r => r.psd * 10),
     colDef("pts", "Points", "Chart", steps(Math.min(...pts), Math.max(...pts), 1000), r => r.points, {
       pickLabel: "Max points",
@@ -159,7 +161,7 @@ function defaults() {
   };
 }
 // filters in the URL: keyword, minMeter, maxMeter, passed, gain, stream, speed, age, one param per added column filter
-// (rhythm=1-2, sp=1-, …; present = pill shown), tech (XO:lo-hi,…)
+// (rhythm=1-2, bpm=140-180, sp=1-, …; present = pill shown), tech (XO:lo-hi,…)
 function readFilters() {
   const p = new URLSearchParams(location.search),
     num = (k, d) => {
